@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+  <script>
+    var _ps = parseInt(localStorage.getItem('pet-size')) || 120;
+    document.documentElement.style.setProperty('--pet-size', _ps + 'px');
+  </script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { background:transparent; overflow:hidden; width:100vw; height:100vh;
+           display:flex; flex-direction:column; align-items:center; }
+
+    /* === 气泡（与 styles.css 视觉一致）=== */
+    #pet-speech-bubble {
+      position:relative; width:max-content; max-width:200px; min-width:60px;
+      margin:4px auto 0;
+      background:rgba(255,255,255,0.95); border-radius:12px; padding:8px 12px;
+      font-size:13px; color:#333; line-height:1.5; word-break:break-word;
+      box-shadow:0 2px 12px rgba(0,0,0,0.15); text-align:center;
+      flex-shrink:0; pointer-events:none;
+    }
+    #pet-speech-bubble::after {
+      content:''; position:absolute; bottom:-6px; left:50%; transform:translateX(-50%);
+      width:0; height:0;
+      border-left:6px solid transparent; border-right:6px solid transparent;
+      border-top:6px solid rgba(255,255,255,0.95);
+    }
+    .pet-bubble-content { white-space:pre-wrap; }
+    .pet-bubble-loading { display:flex; gap:4px; justify-content:center; padding:4px 0; }
+    .pet-bubble-loading span {
+      width:6px; height:6px; border-radius:50%; background:#999;
+      animation:bubble-dot 1.2s ease-in-out infinite;
+    }
+    .pet-bubble-loading span:nth-child(2) { animation-delay:0.2s; }
+    .pet-bubble-loading span:nth-child(3) { animation-delay:0.4s; }
+    @keyframes bubble-dot { 0%,80%,100%{transform:scale(0.6);opacity:0.4} 40%{transform:scale(1);opacity:1} }
+
+    /* === 宠物区域 === */
+    #pet-container { width:var(--pet-size,100vw); height:var(--pet-size,100vh);
+                     flex-shrink:0; flex-grow:0; display:flex;
+                     align-items:center; justify-content:center; position:relative; }
+    #pet-container img { max-width:100%; max-height:100%; object-fit:contain; }
+    #fallback { font-size:48px; text-align:center; }
+    model-viewer { width:100%; height:100%; background:transparent; }
+
+    /* === 输入区域（与 styles.css 视觉一致）=== */
+    #pet-input-area {
+      display:none; width:100%; min-width:120px; flex-shrink:0;
+      gap:4px; padding:4px; box-sizing:border-box;
+      background:rgba(240,240,240,0.92); border-radius:12px; margin-top:4px;
+      align-items:center;
+      backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+      box-shadow:0 1px 4px rgba(0,0,0,0.15);
+    }
+    #pet-chat-input {
+      flex:1; min-width:0;
+      border:1px solid #d0d0d0; border-radius:10px;
+      padding:6px 10px; font-size:12px; outline:none;
+      background:#fff; color:#333; transition:border-color 0.2s;
+    }
+    #pet-chat-input::placeholder { color:#aaa; font-size:11px; }
+    #pet-chat-input:focus { border-color:#999; }
+    #pet-send-btn {
+      background:#e0e0e0; color:#555; border:none; border-radius:10px;
+      padding:6px 10px; font-size:11px; cursor:pointer;
+      white-space:nowrap; flex-shrink:0; transition:background 0.2s;
+    }
+    #pet-send-btn:active { background:#ccc; }
+
+    /* === 常驻动画 — 与 styles.css 完全一致 === */
+    @keyframes pet-breathe { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
+    @keyframes pet-sway { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-3deg)} 75%{transform:rotate(3deg)} }
+    @keyframes pet-bounce { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+    @keyframes pet-float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-12px)} }
+    #pet-container.anim-breathe img { animation:pet-breathe 3s ease-in-out infinite; }
+    #pet-container.anim-sway img { animation:pet-sway 3s ease-in-out infinite; }
+    #pet-container.anim-bounce img { animation:pet-bounce 1.5s ease-in-out infinite; }
+    #pet-container.anim-float img { animation:pet-float 4s ease-in-out infinite; }
+    #pet-container.is-gif img { animation:none !important; }
+
+    /* === 情绪动画 === */
+    #pet-container.emotion-active img { animation:none !important; }
+    #pet-container.pet-emotion-happy img { animation:emotion-happy 0.4s ease 3; }
+    #pet-container.pet-emotion-shy img { animation:emotion-shy 0.6s ease 2; }
+    #pet-container.pet-emotion-angry img { animation:emotion-angry 0.3s ease 4; }
+    #pet-container.pet-emotion-sad img { animation:emotion-sad 1.2s ease 2; }
+    #pet-container.pet-emotion-surprised img { animation:emotion-surprised 0.35s ease 2; }
+    #pet-container.pet-emotion-thinking img { animation:emotion-thinking 1s ease-in-out 2; }
+    #pet-container.pet-emotion-cute img { animation:emotion-cute 0.5s ease 3; }
+    #pet-container.pet-emotion-calm img { animation:emotion-calm 2s ease-in-out 1; }
+    #pet-container.pet-emotion-happy model-viewer { animation:emotion-happy 0.4s ease 3; }
+    #pet-container.pet-emotion-shy model-viewer { animation:emotion-shy 0.6s ease 2; }
+    #pet-container.pet-emotion-angry model-viewer { animation:emotion-angry 0.3s ease 4; }
+    #pet-container.pet-emotion-sad model-viewer { animation:emotion-sad 1.2s ease 2; }
+    #pet-container.pet-emotion-surprised model-viewer { animation:emotion-surprised 0.35s ease 2; }
+    #pet-container.pet-emotion-thinking model-viewer { animation:emotion-thinking 1s ease-in-out 2; }
+    #pet-container.pet-emotion-cute model-viewer { animation:emotion-cute 0.5s ease 3; }
+    #pet-container.pet-emotion-calm model-viewer { animation:emotion-calm 2s ease-in-out 1; }
+    @keyframes emotion-happy { 0%,100%{transform:translateY(0) rotate(0)} 25%{transform:translateY(-8px) rotate(-3deg)} 75%{transform:translateY(-8px) rotate(3deg)} }
+    @keyframes emotion-shy { 0%,100%{transform:translateX(0) scale(1);opacity:1} 50%{transform:translateX(-4px) scale(0.95);opacity:0.85} }
+    @keyframes emotion-angry { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-5px)} 75%{transform:translateX(5px)} }
+    @keyframes emotion-sad { 0%,100%{transform:translateY(0);opacity:1} 50%{transform:translateY(4px);opacity:0.8} }
+    @keyframes emotion-surprised { 0%,100%{transform:scale(1)} 50%{transform:scale(1.15)} }
+    @keyframes emotion-thinking { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-5deg)} 75%{transform:rotate(5deg)} }
+    @keyframes emotion-cute { 0%,100%{transform:scale(1) rotate(0)} 50%{transform:scale(1.08) rotate(3deg)} }
+    @keyframes emotion-calm { 0%,100%{transform:translateY(0);opacity:1} 50%{transform:translateY(-2px);opacity:0.95} }
+  </style>
+</head>
+<body>
+
+  <!-- 气泡 -->
+  <div id="pet-speech-bubble" style="display:none">
+    <div class="pet-bubble-content"></div>
+    <div class="pet-bubble-loading"><span></span><span></span><span></span></div>
+  </div>
+
+  <!-- 宠物 -->
+  <div id="pet-container">
+    <div id="fallback">🐾</div>
+    <img id="pet-img" style="display:none;">
+  </div>
+
+  <!-- 输入区 -->
+  <div id="pet-input-area">
+    <input id="pet-chat-input" type="text" placeholder="说点什么...">
+    <button id="pet-send-btn">发送</button>
+  </div>
+
+  <!-- 脚本加载链：dexie → database → schedule → pet-float-deps → desktop-pet -->
+  <script src="dexie.min.js"></script>
+  <script src="database.js"></script>
+  <script src="schedule.js"></script>
+  <script src="pet-float-deps.js"></script>
+  <script src="desktop-pet.js"></script>
+
+  <script>
+    // ===== 宠物渲染（保留原始逻辑）=====
+    var currentModel = null;
+    var currentAnimation = 'float';
+    var petRotation = 0;
+    var modelViewerReady = false;
+
+    function initPetRender() {
+      var request = indexedDB.open('PhoneSimulator');
+      request.onerror = function() {};
+      request.onsuccess = function(event) {
+        var db = event.target.result;
+        if (!db.objectStoreNames.contains('petModels')) { db.close(); return; }
+        var tx = db.transaction('petModels', 'readonly');
+        var store = tx.objectStore('petModels');
+        var req = store.getAll();
+        req.onsuccess = function() {
+          var models = req.result;
+          var globalPet = models.find(function(m) { return m.isGlobalPet; });
+          if (globalPet) renderModel(globalPet);
+        };
+        tx.oncomplete = function() { db.close(); };
+      };
+    }
+
+    function renderModel(model) {
+      var container = document.getElementById('pet-container');
+      var petImg = document.getElementById('pet-img');
+      var fallback = document.getElementById('fallback');
+
+      if (!petImg) {
+        petImg = document.createElement('img');
+        petImg.id = 'pet-img';
+        petImg.style.display = 'none';
+        container.appendChild(petImg);
+      }
+      if (!fallback) {
+        fallback = document.createElement('div');
+        fallback.id = 'fallback';
+        fallback.textContent = '\uD83D\uDC3E';
+        fallback.style.cssText = 'font-size:48px;text-align:center;';
+        container.insertBefore(fallback, container.firstChild);
+      }
+
+      currentModel = model;
+      currentAnimation = localStorage.getItem('pet-animation') || 'float';
+      petRotation = parseInt(localStorage.getItem('pet-rotation')) || 0;
+
+      container.className = container.className.replace(/\banim-\w+/g, '').trim();
+      container.classList.remove('is-gif');
+      var oldMv = container.querySelector('model-viewer');
+      if (oldMv) oldMv.remove();
+      if (container.dataset.blobUrl) {
+        URL.revokeObjectURL(container.dataset.blobUrl);
+        delete container.dataset.blobUrl;
+      }
+      petImg.style.display = 'none';
+      fallback.style.display = 'none';
+
+      if (model.type === '2d' && model.imageData) {
+        petImg.src = model.imageData;
+        petImg.style.display = 'block';
+        var isGif = model.imageData.indexOf('data:image/gif') === 0
+          || (model.name && model.name.toLowerCase().indexOf('.gif') !== -1);
+        if (isGif) {
+          container.classList.add('is-gif');
+        } else if (currentAnimation && currentAnimation !== 'none') {
+          container.classList.add('anim-' + currentAnimation);
+        }
+      } else if (model.type === '3d' && model.modelBlob) {
+        loadModelViewer(function() {
+          var url = URL.createObjectURL(model.modelBlob);
+          container.dataset.blobUrl = url;
+          var mv = document.createElement('model-viewer');
+          mv.setAttribute('src', url);
+          mv.setAttribute('camera-orbit', petRotation + 'deg 90deg auto');
+          mv.setAttribute('interaction-prompt', 'none');
+          mv.style.cssText = 'width:100%;height:100%;background:transparent;';
+          container.appendChild(mv);
+        }, function() {
+          if (model.thumbnail) {
+            petImg.src = model.thumbnail;
+            petImg.style.display = 'block';
+          }
+        });
+      } else if (model.thumbnail) {
+        petImg.src = model.thumbnail;
+        petImg.style.display = 'block';
+      }
+    }
+
+    function loadModelViewer(onSuccess, onFail) {
+      if (modelViewerReady) { onSuccess(); return; }
+      var script = document.createElement('script');
+      script.type = 'module';
+      script.src = './model-viewer.min.js';
+      script.onload = function() {
+        customElements.whenDefined('model-viewer').then(function() {
+          modelViewerReady = true; onSuccess();
+        });
+      };
+      script.onerror = function() {
+        script.remove();
+        var cdn = document.createElement('script');
+        cdn.type = 'module';
+        cdn.src = 'https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js';
+        cdn.onload = function() {
+          customElements.whenDefined('model-viewer').then(function() {
+            modelViewerReady = true; onSuccess();
+          });
+        };
+        cdn.onerror = function() { cdn.remove(); onFail(); };
+        document.head.appendChild(cdn);
+      };
+      document.head.appendChild(script);
+    }
+
+    // ===== FloatingPetController: 桥接 Java ↔ DesktopPetManager =====
+    var FloatingPetController = {
+      ready: false,
+
+      async init() {
+        // 等待 database.js 的 AppDB 就绪
+        if (window.AppDBReady) await window.AppDBReady;
+
+        // 初始化虚拟日历缓存
+        await VirtualCalendar.initCache();
+
+        // 加载人设列表（WorldbookManager 的 getPersonaWorldbooksContent 需要）
+        await MeetManager.loadCustomPersonas();
+
+        // 渲染宠物形象
+        initPetRender();
+
+        // 应用方法覆盖（必须在 desktop-pet.js 加载之后）
+        this.applyOverrides();
+
+        // 初始化 DesktopPetManager（加载宠物模型、聊天设置、预设配置等）
+        await DesktopPetManager.init();
+
+        // 悬浮窗无 #desktop-pet-float 元素，showPet() 跳过了 renderPet()，需手动补齐
+        await DesktopPetManager.loadGlobalPet();
+        if (DesktopPetManager.globalPetModel) {
+            DesktopPetManager.currentPetModel = DesktopPetManager.globalPetModel;
+            DesktopPetManager.petVisible = true;
+        }
+
+        // 启动屏幕感知和主动说话（此时 petVisible 和设置均已就绪）
+        if (DesktopPetManager.screenCaptureEnabled) {
+            DesktopPetManager.startScreenCapture();
+        }
+        if (DesktopPetManager.proactiveEnabled && DesktopPetManager.screenCaptureEnabled) {
+            DesktopPetManager.startProactiveSpeaking();
+        }
+
+        this.ready = true;
+        console.log('[FloatingPet] 初始化完成');
+      },
+
+      applyOverrides() {
+        var DPM = DesktopPetManager;
+
+        // === Override 0A: hookNavigation — 悬浮窗无 NavigationManager，置空防崩溃 ===
+        DPM.hookNavigation = function() {};
+
+        // === Override 0B: loadScreenSettings — 加载全部屏幕感知设置（与app内一致）===
+        DPM.loadScreenSettings = async function() {
+          try {
+            var screenEnabled = await AppDB.appSettings.get('pet-screen-enabled');
+            this.screenCaptureEnabled = !!screenEnabled?.value;
+
+            var frameInterval = await AppDB.appSettings.get('pet-frame-interval');
+            this.frameCaptureInterval = frameInterval?.value || 30;
+
+            var sendCount = await AppDB.appSettings.get('pet-send-frame-count');
+            this.sendFrameCount = sendCount?.value || 3;
+
+            var strategy = await AppDB.appSettings.get('pet-cache-strategy');
+            this.cacheStrategy = strategy?.value || 'smart';
+
+            var proactiveEnabled = await AppDB.appSettings.get('pet-proactive-enabled');
+            this.proactiveEnabled = !!proactiveEnabled?.value;
+
+            var proactiveInterval = await AppDB.appSettings.get('pet-proactive-interval');
+            this.proactiveInterval = proactiveInterval?.value || 3;
+
+            this.maxCachePool = Math.max(this.sendFrameCount * 5, 15);
+
+            var counterRecord = await AppDB.appSettings.get('pet-memory-counter');
+            this.petMemoryCounter = counterRecord?.value || 0;
+            // 注意：不在此处启动截帧（petVisible 此时仍为 false）
+            // 启动逻辑在 FloatingPetController.init() 末尾处理
+          } catch(e) {
+            console.warn('[FloatingPet] loadScreenSettings error:', e);
+          }
+        };
+
+        // === Override 0C: bindScreenEvents — 悬浮窗无需屏幕感知 DOM 绑定 ===
+        DPM.bindScreenEvents = function() {};
+
+        // === Override 1: loadPresetConfig — 跳过 DOM 操作，仅读取数据 ===
+        DPM.loadPresetConfig = function() {
+          try {
+            var saved = JSON.parse(localStorage.getItem('pet-preset-config') || '{}');
+            this.presetEnabled = !!saved.enabled;
+            this.presetConfig = Array.isArray(saved.items) ? saved.items : [];
+          } catch (e) {
+            this.presetEnabled = false;
+            this.presetConfig = [];
+          }
+        };
+
+        // === Override 2: showBubble — 测量大小，精确通知 Java 扩展 ===
+        DPM.showBubble = function(text) {
+          var bubble = document.getElementById('pet-speech-bubble');
+          if (!bubble) return;
+          var content = bubble.querySelector('.pet-bubble-content');
+          var loading = bubble.querySelector('.pet-bubble-loading');
+          if (content) content.textContent = text;
+          if (loading) loading.style.display = 'none';
+          if (content) content.style.display = '';
+          bubble.style.display = '';
+          if (window.AndroidBridge) {
+            var h = bubble.offsetHeight;
+            if (Math.abs(h - (this._lastBubbleHeight || 0)) > 3) {
+              this._lastBubbleHeight = h;
+              AndroidBridge.expandForBubble(h);
+            }
+          }
+        };
+
+        // === Override 3: showBubbleLoading — 测量大小，通知 Java 扩展 ===
+        DPM.showBubbleLoading = function() {
+          var bubble = document.getElementById('pet-speech-bubble');
+          if (!bubble) return;
+          var content = bubble.querySelector('.pet-bubble-content');
+          var loading = bubble.querySelector('.pet-bubble-loading');
+          if (content) content.style.display = 'none';
+          if (loading) loading.style.display = 'flex';
+          bubble.style.display = '';
+          if (window.AndroidBridge) {
+            var h = bubble.offsetHeight;
+            this._lastBubbleHeight = h;
+            AndroidBridge.expandForBubble(h);
+          }
+        };
+
+        // === Override 4: hideBubble — 收缩气泡空间 ===
+        DPM.hideBubble = function() {
+          var bubble = document.getElementById('pet-speech-bubble');
+          if (bubble) bubble.style.display = 'none';
+          this._lastBubbleHeight = 0;
+          if (this.chatOpen) {
+            if (window.AndroidBridge) AndroidBridge.collapseBubble();
+          } else {
+            if (window.AndroidBridge) AndroidBridge.shrinkToPet();
+          }
+        };
+
+        // === Override 5: openPetChat — 通知 Java 扩展窗口+获取焦点 ===
+        DPM.openPetChat = function() {
+          this.chatOpen = true;
+          var inputArea = document.getElementById('pet-input-area');
+          if (inputArea) {
+            inputArea.style.display = 'flex';
+            document.getElementById('pet-chat-input')?.focus();
+          }
+          if (window.AndroidBridge) AndroidBridge.expandForChat();
+        };
+
+        // === Override 6: closePetChat — 隐藏输入+气泡，通知 Java 收缩+取消焦点 ===
+        DPM.closePetChat = function() {
+          this.chatOpen = false;
+          this._lastBubbleHeight = 0;
+          var inputArea = document.getElementById('pet-input-area');
+          if (inputArea) inputArea.style.display = 'none';
+          var bubble = document.getElementById('pet-speech-bubble');
+          if (bubble) bubble.style.display = 'none';
+          if (window.AndroidBridge) AndroidBridge.shrinkToPet();
+        };
+
+        // === Override 7: playEmotionAnimation — 使用 #pet-container 而非 #pet-render-area ===
+        DPM.playEmotionAnimation = function(emotion) {
+          var container = document.getElementById('pet-container');
+          if (!container) return;
+          var cls = this.EMOTION_ANIMATIONS[emotion] || 'pet-emotion-calm';
+
+          container.classList.add('emotion-active');
+          Object.values(this.EMOTION_ANIMATIONS).forEach(function(c) { container.classList.remove(c); });
+          void container.offsetWidth;
+          container.classList.add(cls);
+
+          var mv = container.querySelector('model-viewer');
+          if (mv) {
+            var base = this.petRotation || 0;
+            var emotionOffset = {
+              happy: [0, -5, 'auto'], shy: [15, 5, 'auto'],
+              angry: [0, 0, '90%'], sad: [0, 10, 'auto'],
+              surprised: [0, -10, '80%'], thinking: [-10, -2, 'auto'],
+              cute: [5, -5, '90%'], calm: [0, 0, 'auto']
+            };
+            var offset = emotionOffset[emotion] || [0, 0, 'auto'];
+            mv.setAttribute('camera-orbit', (base + offset[0]) + 'deg ' + (90 + offset[1]) + 'deg ' + offset[2]);
+          }
+
+          var self = this;
+          setTimeout(function() {
+            Object.values(self.EMOTION_ANIMATIONS).forEach(function(c) { container.classList.remove(c); });
+            container.classList.remove('emotion-active');
+            if (mv) mv.setAttribute('camera-orbit', (self.petRotation || 0) + 'deg 90deg auto');
+          }, 3000);
+        };
+
+        // === Override 8: showToast — 简易 toast（无 MemoryManager）===
+        DPM.showToast = function(message) {
+          var toast = document.createElement('div');
+          toast.textContent = message;
+          toast.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.7);color:white;padding:10px 20px;border-radius:8px;z-index:99999;font-size:14px;pointer-events:none;';
+          document.body.appendChild(toast);
+          setTimeout(function() { toast.remove(); }, 2000);
+        };
+
+        // === Override 9: captureScreenFrame — 返回最新缓存帧（实际截帧由 Java 定时推送）===
+        DPM.captureScreenFrame = async function() {
+          return this.screenFrameCache.length > 0
+            ? this.screenFrameCache[this.screenFrameCache.length - 1]
+            : null;
+        };
+
+        // === Override 10: startScreenCapture — 通知 Java 启动原生截帧 ===
+        DPM.startScreenCapture = function() {
+          this.stopScreenCapture();
+          if (window.AndroidBridge && AndroidBridge.startNativeCapture) {
+            AndroidBridge.startNativeCapture(this.frameCaptureInterval);
+          }
+        };
+
+        // === Override 11: stopScreenCapture — 通知 Java 停止截帧 ===
+        DPM.stopScreenCapture = function() {
+          if (this.screenCaptureTimer) {
+            clearInterval(this.screenCaptureTimer);
+            this.screenCaptureTimer = null;
+          }
+          if (window.AndroidBridge && AndroidBridge.stopNativeCapture) {
+            AndroidBridge.stopNativeCapture();
+          }
+        };
+
+        // === _pushNativeFrame: Java 截帧后推送到 JS 缓存 ===
+        DPM._pushNativeFrame = function(dataUrl) {
+          var frame = {
+            time: Date.now(),
+            page: 'android-screen',
+            image: dataUrl
+          };
+          this.screenFrameCache.push(frame);
+          if (this.screenFrameCache.length > this.maxCachePool) {
+            this.screenFrameCache.shift();
+          }
+        };
+      },
+
+      // Java 单击 → 桥接到 DesktopPetManager
+      handleTap() {
+        if (!this.ready || !window.DesktopPetManager) return;
+        DesktopPetManager.handleTouchInteraction();
+      },
+
+      // Java 双击 → 切换聊天
+      toggleChat() {
+        if (!this.ready || !window.DesktopPetManager) return;
+        DesktopPetManager.togglePetChat();
+      }
+    };
+
+    // 启动
+    FloatingPetController.init().catch(function(e) {
+      console.error('[FloatingPet] 初始化失败:', e);
+    });
+  </script>
+</body>
+</html>
